@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Dashboard | COCKPIT PRINCIPAL LDA</title><link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head><body>
+<header class="top"><div class="in"><div class="logo">CP</div><div class="brand"><b>COCKPIT PRINCIPAL LDA</b><span>Applicant management</span></div><div class="sp"></div>
+<button class="ghost" id="out" style="display:none">Sign out</button></div></header>
+<main>
+<div id="note" style="color:var(--er);margin-bottom:8px"></div>
+<div id="login" class="card" style="max-width:380px;margin:40px auto">
+<h2>Admin sign in</h2><label>Password</label><input id="lp" type="password" autocomplete="current-password">
+<p><button class="p big" id="lb">Sign in</button></p></div>
+<div id="app" style="display:none"></div>
+</main>
+
+<dialog id="dv"><div class="dh"><b id="dvt"></b><button id="dvx">Close</button></div><div class="db" id="dvb"></div></dialog>
+<dialog id="de"><div class="dh"><b id="det">Person</b><button id="dex">Close</button></div><div class="db">
+<div class="grid">
+<div class="full"><label>Destination</label><select id="country"><option>Romania</option><option>Portugal</option><option value="Others">Other country</option></select></div>
+<div class="full" id="cow" style="display:none"><label>Country name</label><input id="country_other"></div>
+<div><label>Full name *</label><input id="name"></div>
+<div><label>Status</label><select id="status"><option>New</option><option>Documents received</option><option>Processing</option><option>Completed</option><option>Cancelled</option></select></div>
+<div><label>Email</label><input id="email" type="email"></div><div><label>Mobile number</label><input id="phone" type="tel"></div>
+<div><label>Payment option</label><select id="payment_option"><option value="">Not chosen</option><option>Advance payment</option><option>Full payment</option></select></div>
+<div><label>Currency</label><input id="currency"></div>
+<div><label>Total amount</label><input id="total" type="number" min="0" step="any"></div><div><label>Paid so far (automatic)</label><input id="paid" disabled placeholder="Add payments in the person's details"></div>
+<div><label>Reference name</label><input id="reference_name"></div><div><label>Reference phone / email</label><input id="reference_contact"></div>
+<div><label>Passport (PDF, max 4 MB)</label><input id="f1" type="file" accept="application/pdf"></div>
+<div><label>Photo (JPG/PNG/WebP)</label><input id="f2" type="file" accept="image/jpeg,image/png,image/webp"></div>
+<div><label>Police clearance (PDF)</label><input id="f3" type="file" accept="application/pdf"></div>
+<div class="full"><label>Notes</label><textarea id="notes" rows="3"></textarea></div></div>
+<p class="bar"><button class="p" id="save">Save</button><button id="cancel">Cancel</button><span id="fm" class="mu"></span></p></div></dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const COUNTRIES=[{k:"Romania",fl:"🇷🇴"},{k:"Portugal",fl:"🇵🇹"},{k:"Others",fl:"🌍",label:"Other countries"}];
+const STAT=["New","Documents received","Processing","Completed","Cancelled"];
+const FILES=[["f1","passport","Passport"],["f2","photo","Photo"],["f3","police","Police clearance"]];
+const F=["country","country_other","name","status","email","phone","payment_option","currency","total","paid","reference_name","reference_contact","notes"];
+let tok=sessionStorage.getItem("tok")||"",rows=[],view="home",q="",fs="",editing=null,current=null;
+const label=k=>(COUNTRIES.find(c=>c.k===k)||{}).label||k;
+const flag=k=>(COUNTRIES.find(c=>c.k===k)||{}).fl||"";
+const dest=r=>r.country==="Others"?(r.country_other||"Other"):r.country;
+
+async function api(path,opt={}){
+  const r=await fetch(path,{...opt,headers:{...(opt.headers||{}),Authorization:"Bearer "+tok}});
+  if(r.status===401){logout();throw new Error("Please sign in again.")}return r}
+function logout(){tok="";sessionStorage.removeItem("tok");start()}
+function start(){const on=!!tok;$("login").style.display=on?"none":"block";$("app").style.display=on?"block":"none";$("out").style.display=on?"":"none";if(on)load()}
+$("lb").onclick=async()=>{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("lp").value})});
+  if(!r.ok){$("note").textContent="Wrong password.";return}tok=(await r.json()).token;sessionStorage.setItem("tok",tok);$("lp").value="";$("note").textContent="";start()};
+$("lp").onkeydown=e=>{if(e.key==="Enter")$("lb").click()};$("out").onclick=logout;
+async function load(){try{const r=await api("/api/admin/list");if(!r.ok)throw new Error("Could not load records. Check the database setup.");rows=await r.json();render()}catch(e){$("note").textContent=e.message}}
+
+const bal=r=>(+r.total||0)-(+r.paid||0);
+const pct=r=>(+r.total>0)?Math.min(100,Math.round((+r.paid||0)/+r.total*100)):0;
+function sums(list){const m={};list.forEach(r=>{const c=r.currency||"-";m[c]=m[c]||{p:0,t:0};m[c].p+=+r.paid||0;m[c].t+=+r.total||0});
+  return Object.entries(m).filter(([,v])=>v.t||v.p).map(([c,v])=>`${c} ${v.p} / ${v.t}`).join("<br>")||"-"}
+function render(){view==="home"?home():list()}
+function home(){
+  $("app").innerHTML=`<h1>Projects</h1><p class="mu">Choose a country to see everyone added for it.</p>
+  <div class="stats"><div class="stat"><b>${rows.length}</b>Total people</div><div class="stat"><b>${rows.filter(r=>r.status==="New").length}</b>New</div>
+  <div class="stat"><b>${rows.filter(r=>r.status==="Processing").length}</b>Processing</div><div class="stat"><b>${rows.filter(r=>r.status==="Completed").length}</b>Completed</div></div>
+  <div class="homegrid">${COUNTRIES.map(c=>{const l=rows.filter(r=>r.country===c.k);return `<div class="ccard" data-c="${c.k}"><span class="fl">${c.fl}</span><h2>${c.label||c.k}</h2>
+  <div class="n">${l.length}</div><div class="mu">${l.filter(r=>r.status==="New").length} new · ${l.filter(r=>r.status==="Processing").length} processing · ${l.filter(r=>r.status==="Completed").length} done</div>
+  <div class="mu" style="margin-top:6px">Paid / total:<br>${sums(l)}</div></div>`}).join("")}</div>
+  <p class="bar" style="margin-top:14px"><button data-c="All">View all people</button><button class="g" id="addh">+ Add person</button></p>`;
+}
+function list(){
+  const base=view==="All"?rows:rows.filter(r=>r.country===view);
+  const v=base.filter(r=>(!fs||r.status===fs)&&(!q||[r.name,r.email,r.phone,r.reference_name,r.reference_contact,r.country_other].join(" ").toLowerCase().includes(q.toLowerCase())));
+  $("app").innerHTML=`<p class="crumb"><a data-c="home">Projects</a> / ${view==="All"?"All people":flag(view)+" "+label(view)}</p>
+  <h1>${view==="All"?"All people":flag(view)+" "+label(view)}</h1>
+  <div class="stats"><div class="stat"><b>${base.length}</b>People</div>${STAT.map(s=>`<div class="stat"><b>${base.filter(r=>r.status===s).length}</b>${s}</div>`).join("")}
+  <div class="stat"><small>Paid / total</small><div style="font-size:.85rem">${sums(base)}</div></div></div>
+  <div class="bar"><input id="q" type="search" placeholder="Search name, phone, email, reference..." value="${esc(q)}">
+  <select id="fs"><option value="">All statuses</option>${STAT.map(s=>`<option${fs===s?" selected":""}>${s}</option>`).join("")}</select>
+  <button class="g" id="addh">+ Add person</button><button id="pdfl">Download PDF</button></div>
+  ${v.length?v.map(r=>`<div class="card prow" data-v="${esc(r.id)}"><div class="pl"><div class="av">${esc((r.name||"?").trim()[0]||"?").toUpperCase()}</div>
+  <div><b>${esc(r.name)}</b><div class="mu">${esc(r.phone)}${r.email?" · "+esc(r.email):""}</div>${view==="All"?`<div class="mu">${flag(r.country)} ${esc(dest(r))}</div>`:""}</div></div>
+  <div><span class="badge b-${esc(r.status.split(" ")[0])}">${esc(r.status)}</span>${r.payment_option?`<div class="mu" style="font-size:.8rem">${esc(r.payment_option)}</div>`:""}</div>
+  <div style="min-width:120px"><div class="prog"><i style="width:${pct(r)}%"></i></div><small>${(+r.total||+r.paid)?esc(r.currency||"")+" "+(+r.paid||0)+" / "+(+r.total||0):"No amount set"}</small></div></div>`).join(""):'<div class="card mu">No people found here yet. Click "+ Add person".</div>'}`;
+  if($("q")){$("q").oninput=e=>{q=e.target.value;const p=e.target.selectionStart;list();$("q").focus();$("q").setSelectionRange(p,p)}}
+  if($("fs"))$("fs").onchange=e=>{fs=e.target.value;list()};
+}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-c],[data-v],#addh,#pdfl");if(!t||!tok)return;
+  if(t.dataset.c){view=t.dataset.c;q="";fs="";render()}
+  else if(t.dataset.v)showPerson(t.dataset.v);
+  else if(t.id==="addh")openEdit(null);
+  else if(t.id==="pdfl")pdfList();
+});
+
+async function showPerson(id){
+  const r=rows.find(x=>x.id===id);if(!r)return;current=r;
+  $("dvt").textContent=r.name;
+  const kv=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
+  $("dvb").innerHTML=`<div style="display:flex;gap:14px;flex-wrap:wrap"><img class="thumb" id="ph" alt=""><dl class="kv" style="flex:1;min-width:220px">
+  ${kv("Destination",flag(r.country)+" "+dest(r))}${kv("Status",r.status)}${kv("Phone",r.phone)}${kv("Email",r.email)}${kv("Payment option",r.payment_option)}
+  ${kv("Total",(+r.total||0)+" "+(r.currency||""))}${kv("Paid",(+r.paid||0)+" "+(r.currency||""))}${kv("Balance",bal(r)+" "+(r.currency||""))}
+  ${kv("Reference",[r.reference_name,r.reference_contact].filter(Boolean).join(" · "))}${kv("Added",new Date(r.created_at).toLocaleString())}${kv("Notes",r.notes)}</dl></div>
+  <div class="prog" style="margin-bottom:10px"><i style="width:${pct(r)}%"></i></div>
+  <h2 style="margin:6px 0">Payments received</h2>
+  ${(r.payments||[]).length?r.payments.map(p=>`<div class="pay"><span class="pd">${esc(String(p.paid_on).slice(0,10))}</span><span>${esc(p.kind)}${p.note?" · "+esc(p.note):""}</span><b>${Number(p.amount).toLocaleString()} ${esc(r.currency||"")}</b><button class="d" data-px="${esc(p.id)}" title="Remove">x</button></div>`).join(""):'<p class="mu">No payments recorded yet.</p>'}
+  <div class="grid" style="margin:8px 0"><div><label>Type</label><select id="pk"><option${r.payment_option==="Advance payment"?" selected":""}>Advance payment</option><option${r.payment_option==="Full payment"?" selected":""}>Full payment</option><option>Installment</option></select></div>
+  <div><label>Amount paid (${esc(r.currency||"")})</label><input id="pa" type="number" min="0" step="any"></div>
+  <div><label>Date</label><input id="pdt" type="date" value="${new Date().toISOString().slice(0,10)}"></div><div><label>Note (optional)</label><input id="pn" placeholder="e.g. cash, bank transfer"></div></div>
+  <button class="g" id="ap">+ Add payment</button>
+  <div class="docs">${FILES.map(f=>(r.files||[]).includes(f[1])?`<button data-f="${f[1]}">Open ${f[2]}</button>`:`<span class="mu">${f[2]}: missing</span>`).join("")}</div>
+  <div class="bar" style="margin-top:12px"><button class="p" id="pe">Edit</button><button id="pp">Download PDF</button><button class="d" id="pd">Delete</button></div>`;
+  if(!$("dv").open)$("dv").showModal();
+  if((r.files||[]).includes("photo")){try{const x=await api(`/api/admin/file?id=${r.id}&kind=photo`);if(x.ok)$("ph").src=URL.createObjectURL(await x.blob())}catch(e){}}
+}
+$("dvb").onclick=async e=>{
+  const t=e.target;if(!current)return;
+  try{
+    if(t.id==="ap"){const a=+$("pa").value;if(!(a>0)){$("pa").focus();return}
+      const x=await api("/api/admin/payment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicant_id:current.id,amount:a,kind:$("pk").value,paid_on:$("pdt").value,note:$("pn").value})});
+      if(!x.ok)throw new Error("Could not add payment.");await load();showPerson(current.id)}
+    else if(t.dataset.px){if(!confirm("Remove this payment?"))return;await api("/api/admin/payment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",id:t.dataset.px})});await load();showPerson(current.id)}
+    else if(t.dataset.f){const x=await api(`/api/admin/file?id=${current.id}&kind=${t.dataset.f}`);if(!x.ok)throw new Error("Could not open file.");window.open(URL.createObjectURL(await x.blob()),"_blank")}
+    else if(t.id==="pe"){$("dv").close();openEdit(current)}
+    else if(t.id==="pp")pdfPerson(current);
+    else if(t.id==="pd"&&confirm("Delete "+current.name+" and all their files permanently?")){
+      await api("/api/admin/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:current.id})});$("dv").close();load()}
+  }catch(x){$("note").textContent=x.message}
+};
+$("dvx").onclick=()=>$("dv").close();
+
+function openEdit(r){
+  editing=r?r.id:null;$("det").textContent=r?"Edit person":"Add person";
+  F.forEach(k=>$(k).value=r&&r[k]!=null?r[k]:(k==="status"?"New":k==="currency"?"BDT":k==="country"?(view==="Romania"||view==="Portugal"||view==="Others"?view:"Romania"):""));
+  FILES.forEach(f=>$(f[0]).value="");$("fm").textContent="";$("cow").style.display=$("country").value==="Others"?"block":"none";$("de").showModal();
+}
+$("country").onchange=()=>$("cow").style.display=$("country").value==="Others"?"block":"none";
+$("cancel").onclick=$("dex").onclick=()=>$("de").close();
+$("save").onclick=async()=>{
+  if(!$("name").value.trim()){$("fm").textContent="Name is required.";return}
+  $("save").disabled=true;$("fm").textContent="Saving...";
+  try{
+    const body={id:editing};F.forEach(k=>body[k]=$(k).value);
+    const r=await api("/api/admin/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error("Save failed.");const {id}=await r.json();
+    for(const f of FILES){const file=$(f[0]).files[0];if(file){
+      if(file.size>4*1024*1024)throw new Error(f[2]+" is over 4 MB (person saved without it).");
+      const u=await api(`/api/upload?id=${id}&kind=${f[1]}`,{method:"POST",headers:{"Content-Type":file.type},body:file});
+      if(!u.ok)throw new Error(f[2]+" upload failed (person saved without it).")}}
+    $("de").close();await load();
+  }catch(e){$("fm").textContent=e.message}
+  $("save").disabled=false;
+};
+
+// ---------- PDF ----------
+const ascii=s=>String(s==null?"":s);
+function header(doc,title,sub){doc.setFillColor(15,42,67);doc.rect(0,0,doc.internal.pageSize.getWidth(),22,"F");doc.setTextColor(255);doc.setFontSize(15);doc.setFont(undefined,"bold");
+  doc.text("COCKPIT PRINCIPAL LDA",12,10);doc.setFontSize(9);doc.setFont(undefined,"normal");doc.text(title,12,17);doc.text(sub,doc.internal.pageSize.getWidth()-12,17,{align:"right"});doc.setTextColor(0)}
+function pdfList(){
+  const base=view==="All"?rows:rows.filter(r=>r.country===view);
+  const v=base.filter(r=>(!fs||r.status===fs)&&(!q||[r.name,r.email,r.phone,r.reference_name,r.reference_contact,r.country_other].join(" ").toLowerCase().includes(q.toLowerCase())));
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({orientation:"landscape"});
+  header(doc,(view==="All"?"All people":label(view))+" - applicant list"+(fs?" ("+fs+")":""),"Generated "+new Date().toLocaleDateString()+" | "+v.length+" people");
+  doc.autoTable({startY:28,head:[["#","Name","Phone","Email","Destination","Status","Payment","Paid","Total","Balance","Reference"]],
+    body:v.map((r,i)=>[i+1,ascii(r.name),ascii(r.phone),ascii(r.email),dest(r),r.status,ascii(r.payment_option),(+r.paid||0)+" "+(r.currency||""),(+r.total||0)+" "+(r.currency||""),bal(r)+" "+(r.currency||""),[r.reference_name,r.reference_contact].filter(Boolean).join(" / ")]),
+    styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[15,42,67]},alternateRowStyles:{fillColor:[242,245,248]}});
+  doc.save("COCKPIT-"+(view==="All"?"all":view)+"-list.pdf");
+}
+function pdfPerson(r){
+  const {jsPDF}=window.jspdf;const doc=new jsPDF();
+  header(doc,"Applicant profile","Generated "+new Date().toLocaleDateString());
+  doc.setFontSize(16);doc.text(ascii(r.name),14,34);
+  doc.autoTable({startY:40,theme:"grid",styles:{fontSize:10,cellPadding:3},columnStyles:{0:{fontStyle:"bold",cellWidth:50,fillColor:[242,245,248]}},
+    body:[["Destination",dest(r)],["Status",r.status],["Phone",ascii(r.phone)],["Email",ascii(r.email)],["Payment option",ascii(r.payment_option)],
+    ["Total",(+r.total||0)+" "+(r.currency||"")],["Paid",(+r.paid||0)+" "+(r.currency||"")],["Balance",bal(r)+" "+(r.currency||"")],
+    ["Reference",[r.reference_name,r.reference_contact].filter(Boolean).join(" / ")],["Documents",FILES.map(f=>f[2]+": "+((r.files||[]).includes(f[1])?"received":"missing")).join(",  ")],
+    ["Added",new Date(r.created_at).toLocaleString()],["Notes",ascii(r.notes)]]});
+  const pays=r.payments||[];
+  if(pays.length)doc.autoTable({startY:doc.lastAutoTable.finalY+8,head:[["Date","Type","Amount","Note"]],body:pays.map(p=>[String(p.paid_on).slice(0,10),p.kind,Number(p.amount)+" "+(r.currency||""),ascii(p.note)]),styles:{fontSize:9},headStyles:{fillColor:[15,42,67]}});
+  doc.save("COCKPIT-"+ascii(r.name).replace(/[^A-Za-z0-9]+/g,"_")+".pdf");
+}
+start();
+</script></body></html>

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply | COCKPIT PRINCIPAL LDA</title><link rel="stylesheet" href="style.css">
+</head><body>
+<header class="top"><div class="in"><div class="logo">CP</div><div class="brand"><b>COCKPIT PRINCIPAL LDA</b><span>Job application</span></div></div></header>
+<main class="narrow">
+<h1>Apply for a job abroad</h1>
+<p class="mu">Choose your destination, fill in your details and upload your documents. Fields marked * are required.</p>
+<form id="f" onsubmit="return false">
+<div class="hp"><label>Leave empty<input id="hp" tabindex="-1" autocomplete="off"></label></div>
+<fieldset><legend>1. Destination *</legend>
+<div class="cgrid">
+<label class="opt"><input type="radio" name="co" value="Romania"><span class="fl">🇷🇴</span><b>Romania</b></label>
+<label class="opt"><input type="radio" name="co" value="Portugal"><span class="fl">🇵🇹</span><b>Portugal</b></label>
+<label class="opt"><input type="radio" name="co" value="Others"><span class="fl">🌍</span><b>Other country</b></label>
+</div>
+<div id="cow" style="display:none"><label for="coo">Which country?</label><input id="coo" placeholder="e.g. Germany"></div>
+</fieldset>
+<fieldset><legend>2. Your details</legend>
+<label for="name">Full name (as on passport) *</label><input id="name" autocomplete="name">
+<label for="email">Email *</label><input id="email" type="email" autocomplete="email">
+<label for="phone">Mobile number (with country code) *</label><input id="phone" type="tel" placeholder="+880..." autocomplete="tel">
+</fieldset>
+<fieldset><legend>3. Documents</legend>
+<label for="pass">Passport copy (PDF) *</label><input id="pass" type="file" accept="application/pdf">
+<label for="photo">Passport-size photo (image) *</label><input id="photo" type="file" accept="image/*">
+<label for="police">Police clearance (PDF) *</label><input id="police" type="file" accept="application/pdf">
+<small>PDF files must be under 4 MB each. Photos are resized automatically.</small>
+</fieldset>
+<fieldset><legend>4. Payment option *</legend>
+<label class="opt"><input type="radio" name="pay" value="Advance payment"><span><b>Advance payment</b><br><small>Pay part now, the rest later as agreed.</small></span></label>
+<label class="opt"><input type="radio" name="pay" value="Full payment"><span><b>Full payment</b><br><small>Pay the full amount at once.</small></span></label>
+<small>This records your choice only. No payment is taken on this page.</small>
+</fieldset>
+<fieldset><legend>5. Reference (optional)</legend>
+<label for="refn">Referred by (name)</label><input id="refn">
+<label for="refp">Reference phone or email</label><input id="refp">
+</fieldset>
+<label class="opt"><input type="checkbox" id="ok"><span>I confirm my information is true and I agree that COCKPIT PRINCIPAL LDA stores and uses my documents only for this application. I can ask for them to be deleted.</span></label>
+<button id="go" type="button" class="p big">Submit application</button>
+<div id="msg" role="status"></div>
+</form></main>
+<script>
+const $=id=>document.getElementById(id),MAX=4*1024*1024;
+function show(t,c){const m=$("msg");m.textContent=t;m.className=c}
+function pdf(el){const f=el.files[0];return f&&f.type==="application/pdf"&&f.size<=MAX?f:null}
+document.querySelectorAll("input[name=co]").forEach(r=>r.onchange=()=>{$("cow").style.display=r.value==="Others"&&r.checked?"block":"none"});
+function toJpeg(file){return new Promise((ok,no)=>{const img=new Image(),u=URL.createObjectURL(file);
+  img.onload=()=>{const s=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement("canvas");
+  c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  c.toBlob(b=>b?ok(b):no(new Error("img")),"image/jpeg",.85);URL.revokeObjectURL(u)};img.onerror=()=>no(new Error("img"));img.src=u})}
+async function up(id,kind,blob){const r=await fetch("/api/upload?id="+id+"&kind="+kind,{method:"POST",headers:{"Content-Type":blob.type},body:blob});
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||"Upload failed")}
+$("go").onclick=async()=>{
+  const name=$("name").value.trim(),email=$("email").value.trim(),phone=$("phone").value.trim();
+  const pay=(document.querySelector("input[name=pay]:checked")||{}).value,co=(document.querySelector("input[name=co]:checked")||{}).value;
+  const a=pdf($("pass")),c=pdf($("police")),p=$("photo").files[0];
+  if(!co)return show("Choose your destination country.","er");
+  if(co==="Others"&&!$("coo").value.trim())return show("Write which country you are applying for.","er");
+  if(!name||!/^\S+@\S+\.\S+$/.test(email)||phone.length<7)return show("Enter your name, a valid email and mobile number.","er");
+  if(!a||!c)return show("Attach the passport and police clearance as PDF files under 4 MB.","er");
+  if(!p||!p.type.startsWith("image/"))return show("Attach a photo (image file).","er");
+  if(!pay)return show("Choose Advance payment or Full payment.","er");
+  if(!$("ok").checked)return show("Tick the confirmation box.","er");
+  $("go").disabled=true;show("Uploading... please wait and do not close this page.","ok");
+  try{
+    const photo=await toJpeg(p);
+    const r=await fetch("/api/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hp:$("hp").value,country:co,country_other:$("coo").value,name,email,phone,payment_option:pay,reference_name:$("refn").value,reference_contact:$("refp").value})});
+    if(!r.ok)throw new Error("Could not submit your details.");
+    const {id}=await r.json();
+    await up(id,"passport",a);await up(id,"photo",photo);await up(id,"police",c);
+    $("f").reset();$("cow").style.display="none";show("Thank you. Your application was received. COCKPIT PRINCIPAL LDA will contact you by email or phone.","ok");
+  }catch(e){console.error(e);show(e.message||"Something went wrong. Check your connection and try again.","er")}
+  $("go").disabled=false;
+};
+</script></body></html>
