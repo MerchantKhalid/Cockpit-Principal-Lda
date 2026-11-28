@@ -6,180 +6,190 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 </head><body>
-<header class="top"><div class="in"><div class="logo">CP</div><div class="brand"><b>COCKPIT PRINCIPAL LDA</b><span>Applicant management</span></div><div class="sp"></div>
-<button class="ghost" id="out" style="display:none">Sign out</button></div></header>
-<main>
-<div id="note" style="color:var(--er);margin-bottom:8px"></div>
-<div id="login" class="card" style="max-width:380px;margin:40px auto">
-<h2>Admin sign in</h2><label>Password</label><input id="lp" type="password" autocomplete="current-password">
-<p><button class="p big" id="lb">Sign in</button></p></div>
-<div id="app" style="display:none"></div>
-</main>
+<div id="login" class="lg0"><div class="card lgc"><div class="logo">CP</div><h1 style="font-size:1.2rem">COCKPIT PRINCIPAL LDA</h1><p class="mu">Admin sign in</p>
+<label>Password</label><input id="lp" type="password" autocomplete="current-password">
+<button class="p" id="lb" style="width:100%;margin-top:14px;padding:12px">Sign in</button></div></div>
 
-<dialog id="dv"><div class="dh"><b id="dvt"></b><button id="dvx">Close</button></div><div class="db" id="dvb"></div></dialog>
-<dialog id="de"><div class="dh"><b id="det">Person</b><button id="dex">Close</button></div><div class="db">
-<div class="grid">
+<div class="app hide" id="app"><nav class="side" id="side"></nav><main id="m"></main></div>
+<div class="ov" id="ov"></div><aside class="dr" id="dr"></aside><div id="toast"></div>
+
+<dialog id="de"><div class="dh"><b id="det">Person</b><button id="dex">Close</button></div><div class="dbd">
+<div class="g2">
 <div class="full"><label>Destination</label><select id="country"><option>Romania</option><option>Portugal</option><option value="Others">Other country</option></select></div>
-<div class="full" id="cow" style="display:none"><label>Country name</label><input id="country_other"></div>
+<div class="full hide" id="cow"><label>Country name</label><input id="country_other"></div>
 <div><label>Full name *</label><input id="name"></div>
 <div><label>Status</label><select id="status"><option>New</option><option>Documents received</option><option>Processing</option><option>Completed</option><option>Cancelled</option></select></div>
 <div><label>Email</label><input id="email" type="email"></div><div><label>Mobile number</label><input id="phone" type="tel"></div>
 <div><label>Payment option</label><select id="payment_option"><option value="">Not chosen</option><option>Advance payment</option><option>Full payment</option></select></div>
 <div><label>Currency</label><input id="currency"></div>
-<div><label>Total amount</label><input id="total" type="number" min="0" step="any"></div><div><label>Paid so far (automatic)</label><input id="paid" disabled placeholder="Add payments in the person's details"></div>
+<div><label>Total amount</label><input id="total" type="number" min="0" step="any"></div>
+<div><label>Paid so far (automatic)</label><input id="paid" disabled placeholder="Add payments in the person's panel"></div>
 <div><label>Reference name</label><input id="reference_name"></div><div><label>Reference phone / email</label><input id="reference_contact"></div>
 <div><label>Passport (PDF, max 4 MB)</label><input id="f1" type="file" accept="application/pdf"></div>
 <div><label>Photo (JPG/PNG/WebP)</label><input id="f2" type="file" accept="image/jpeg,image/png,image/webp"></div>
 <div><label>Police clearance (PDF)</label><input id="f3" type="file" accept="application/pdf"></div>
 <div class="full"><label>Notes</label><textarea id="notes" rows="3"></textarea></div></div>
-<p class="bar"><button class="p" id="save">Save</button><button id="cancel">Cancel</button><span id="fm" class="mu"></span></p></div></dialog>
+<p class="tb" style="margin-top:14px"><button class="p" id="save">Save</button><button id="cancel">Cancel</button><span id="fm" class="mu"></span></p></div></dialog>
 
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const COUNTRIES=[{k:"Romania",fl:"🇷🇴"},{k:"Portugal",fl:"🇵🇹"},{k:"Others",fl:"🌍",label:"Other countries"}];
-const STAT=["New","Documents received","Processing","Completed","Cancelled"];
+const C=[{k:"Romania",fl:"🇷🇴",a:"#1d4f91,#2f7bc9"},{k:"Portugal",fl:"🇵🇹",a:"#0f6b4a,#2aa070"},{k:"Others",fl:"🌍",l:"Other countries",a:"#6a3d9a,#9a6bd0"}];
+const ST=["New","Documents received","Processing","Completed","Cancelled"];
+const COL={New:"#5b84b8","Documents received":"#c9a227",Processing:"#e0872c",Completed:"#2f9e6b",Cancelled:"#c0504d"};
 const FILES=[["f1","passport","Passport"],["f2","photo","Photo"],["f3","police","Police clearance"]];
 const F=["country","country_other","name","status","email","phone","payment_option","currency","total","paid","reference_name","reference_contact","notes"];
-let tok=sessionStorage.getItem("tok")||"",rows=[],view="home",q="",fs="",editing=null,current=null;
-const label=k=>(COUNTRIES.find(c=>c.k===k)||{}).label||k;
-const flag=k=>(COUNTRIES.find(c=>c.k===k)||{}).fl||"";
+const fmt=n=>Number(n||0).toLocaleString();
+let tok=sessionStorage.getItem("tok")||"",rows=[],view="home",q="",fs="",cur=null,editing=null,tt;
+const cinfo=k=>C.find(c=>c.k===k)||{},lab=k=>cinfo(k).l||k;
 const dest=r=>r.country==="Others"?(r.country_other||"Other"):r.country;
+const T=r=>+r.total||0,Pd=r=>+r.paid||0,cu=r=>r.currency||"";
+const pct=r=>T(r)>0?Math.min(100,Math.round(Pd(r)/T(r)*100)):0;
+const sum=l=>{let p=0,t=0;l.forEach(r=>{p+=Pd(r);t+=T(r)});return{p,t,c:(l.find(r=>r.currency)||{}).currency||"BDT"}};
+const cnt=(l,s)=>l.filter(r=>r.status===s).length;
+function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(tt);tt=setTimeout(()=>t.style.display="none",5000)}
 
 async function api(path,opt={}){
   const r=await fetch(path,{...opt,headers:{...(opt.headers||{}),Authorization:"Bearer "+tok}});
   if(r.status===401){logout();throw new Error("Please sign in again.")}return r}
-function logout(){tok="";sessionStorage.removeItem("tok");start()}
-function start(){const on=!!tok;$("login").style.display=on?"none":"block";$("app").style.display=on?"block":"none";$("out").style.display=on?"":"none";if(on)load()}
+function logout(){tok="";sessionStorage.removeItem("tok");closeDr();start()}
+function start(){$("login").classList.toggle("hide",!!tok);$("app").classList.toggle("hide",!tok);if(tok)load()}
 $("lb").onclick=async()=>{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("lp").value})});
-  if(!r.ok){$("note").textContent="Wrong password.";return}tok=(await r.json()).token;sessionStorage.setItem("tok",tok);$("lp").value="";$("note").textContent="";start()};
-$("lp").onkeydown=e=>{if(e.key==="Enter")$("lb").click()};$("out").onclick=logout;
-async function load(){try{const r=await api("/api/admin/list");if(!r.ok)throw new Error("Could not load records. Check the database setup.");rows=await r.json();render()}catch(e){$("note").textContent=e.message}}
+  if(!r.ok){toast("Wrong password.");return}tok=(await r.json()).token;sessionStorage.setItem("tok",tok);$("lp").value="";start()};
+$("lp").onkeydown=e=>{if(e.key==="Enter")$("lb").click()};
+async function load(){try{const r=await api("/api/admin/list");if(!r.ok)throw new Error("Could not load records. Check the database setup.");rows=await r.json();render()}catch(e){toast(e.message)}}
 
-const bal=r=>(+r.total||0)-(+r.paid||0);
-const pct=r=>(+r.total>0)?Math.min(100,Math.round((+r.paid||0)/+r.total*100)):0;
-function sums(list){const m={};list.forEach(r=>{const c=r.currency||"-";m[c]=m[c]||{p:0,t:0};m[c].p+=+r.paid||0;m[c].t+=+r.total||0});
-  return Object.entries(m).filter(([,v])=>v.t||v.p).map(([c,v])=>`${c} ${v.p} / ${v.t}`).join("<br>")||"-"}
-function render(){view==="home"?home():list()}
+function nav(){
+  const it=(v,ic,t,c)=>`<button class="nv${view===v?" on":""}" data-go="${v}"><span>${ic}</span>${t}${c!=null?`<span class="c">${c}</span>`:""}</button>`;
+  $("side").innerHTML=`<div class="brand"><div class="logo">CP</div><div><b>COCKPIT PRINCIPAL LDA</b><span>Applicant management</span></div></div>
+  ${it("home","▦","Dashboard")}<small>Projects</small>${C.map(c=>it(c.k,c.fl,c.l||c.k,rows.filter(r=>r.country===c.k).length)).join("")}
+  ${it("All","👥","All people",rows.length)}<div class="sep"></div>
+  <button class="nv" id="pub">📝 Applicant form</button><button class="nv" id="out">⎋ Sign out</button>
+  <button class="nv gold" id="addb">+ Add person</button>`;
+}
+function render(){nav();view==="home"?home():list()}
+function row(r){return `<div class="tr" data-v="${esc(r.id)}"><div class="who"><div class="av" style="background:${(cinfo(r.country).a||"#17406b").split(",")[0]}">${esc((r.name||"?").trim()[0]||"?").toUpperCase()}</div><div><b>${esc(r.name)}</b><small class="mu">${esc(r.phone)}</small></div></div>
+<div><span class="bg" style="--c:${COL[r.status]||"#5b84b8"}">${esc(r.status)}</span></div>
+<div><div class="pg"><i style="width:${pct(r)}%"></i></div><small class="mu">${esc(cu(r))} ${fmt(Pd(r))} / ${fmt(T(r))}</small></div>
+<div>${cinfo(r.country).fl||""} ${esc(dest(r))}</div></div>`}
 function home(){
-  $("app").innerHTML=`<h1>Projects</h1><p class="mu">Choose a country to see everyone added for it.</p>
-  <div class="stats"><div class="stat"><b>${rows.length}</b>Total people</div><div class="stat"><b>${rows.filter(r=>r.status==="New").length}</b>New</div>
-  <div class="stat"><b>${rows.filter(r=>r.status==="Processing").length}</b>Processing</div><div class="stat"><b>${rows.filter(r=>r.status==="Completed").length}</b>Completed</div></div>
-  <div class="homegrid">${COUNTRIES.map(c=>{const l=rows.filter(r=>r.country===c.k);return `<div class="ccard" data-c="${c.k}"><span class="fl">${c.fl}</span><h2>${c.label||c.k}</h2>
-  <div class="n">${l.length}</div><div class="mu">${l.filter(r=>r.status==="New").length} new · ${l.filter(r=>r.status==="Processing").length} processing · ${l.filter(r=>r.status==="Completed").length} done</div>
-  <div class="mu" style="margin-top:6px">Paid / total:<br>${sums(l)}</div></div>`}).join("")}</div>
-  <p class="bar" style="margin-top:14px"><button data-c="All">View all people</button><button class="g" id="addh">+ Add person</button></p>`;
+  $("m").innerHTML=`<div class="top"><div><h1>Dashboard</h1><div class="mu">Welcome back. Here is where every project stands.</div></div><button class="g" id="addb2">+ Add person</button></div>
+  <div class="kp">${[["👥",rows.length,"Total people"],["🆕",cnt(rows,"New"),"New"],["⚙️",cnt(rows,"Processing"),"Processing"],["✅",cnt(rows,"Completed"),"Completed"]].map(k=>`<div class="card k"><div class="ki">${k[0]}</div><div><b>${k[1]}</b><span class="mu">${k[2]}</span></div></div>`).join("")}</div>
+  <h2 style="margin-bottom:12px">Projects</h2><div class="cg">${C.map(c=>{const l=rows.filter(r=>r.country===c.k),t=sum(l),[a,b]=c.a.split(",");
+  return `<div class="card cc" data-go="${c.k}"><div class="ch" style="background:linear-gradient(135deg,${a},${b})"><div><div style="opacity:.85;font-size:.85rem">Project</div><h2>${c.l||c.k}</h2></div><span class="fl">${c.fl}</span></div>
+  <div class="cb"><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:1.9rem;font-weight:800">${l.length}</span><span class="mu">people</span></div>
+  <div class="seg">${ST.map(s=>`<i style="width:${l.length?cnt(l,s)/l.length*100:0}%;background:${COL[s]}"></i>`).join("")}</div>
+  <div class="lg">${ST.filter(s=>cnt(l,s)).map(s=>`<span style="--c:${COL[s]}">${cnt(l,s)} ${s.toLowerCase()}</span>`).join("")||"<span>No one yet</span>"}</div>
+  <div style="margin-top:14px;display:flex;justify-content:space-between;font-size:.85rem"><span class="mu">Paid</span><b>${esc(t.c)} ${fmt(t.p)} / ${fmt(t.t)}</b></div><div class="pg" style="margin-top:6px"><i style="width:${t.t?Math.min(100,Math.round(t.p/t.t*100)):0}%"></i></div></div></div>`}).join("")}</div>
+  <h2 style="margin-bottom:12px">Recent applicants</h2><div class="card tbl">${rows.slice(0,5).map(row).join("")||'<div class="empty">No applicants yet.</div>'}</div>`;
 }
 function list(){
-  const base=view==="All"?rows:rows.filter(r=>r.country===view);
-  const v=base.filter(r=>(!fs||r.status===fs)&&(!q||[r.name,r.email,r.phone,r.reference_name,r.reference_contact,r.country_other].join(" ").toLowerCase().includes(q.toLowerCase())));
-  $("app").innerHTML=`<p class="crumb"><a data-c="home">Projects</a> / ${view==="All"?"All people":flag(view)+" "+label(view)}</p>
-  <h1>${view==="All"?"All people":flag(view)+" "+label(view)}</h1>
-  <div class="stats"><div class="stat"><b>${base.length}</b>People</div>${STAT.map(s=>`<div class="stat"><b>${base.filter(r=>r.status===s).length}</b>${s}</div>`).join("")}
-  <div class="stat"><small>Paid / total</small><div style="font-size:.85rem">${sums(base)}</div></div></div>
-  <div class="bar"><input id="q" type="search" placeholder="Search name, phone, email, reference..." value="${esc(q)}">
-  <select id="fs"><option value="">All statuses</option>${STAT.map(s=>`<option${fs===s?" selected":""}>${s}</option>`).join("")}</select>
-  <button class="g" id="addh">+ Add person</button><button id="pdfl">Download PDF</button></div>
-  ${v.length?v.map(r=>`<div class="card prow" data-v="${esc(r.id)}"><div class="pl"><div class="av">${esc((r.name||"?").trim()[0]||"?").toUpperCase()}</div>
-  <div><b>${esc(r.name)}</b><div class="mu">${esc(r.phone)}${r.email?" · "+esc(r.email):""}</div>${view==="All"?`<div class="mu">${flag(r.country)} ${esc(dest(r))}</div>`:""}</div></div>
-  <div><span class="badge b-${esc(r.status.split(" ")[0])}">${esc(r.status)}</span>${r.payment_option?`<div class="mu" style="font-size:.8rem">${esc(r.payment_option)}</div>`:""}</div>
-  <div style="min-width:120px"><div class="prog"><i style="width:${pct(r)}%"></i></div><small>${(+r.total||+r.paid)?esc(r.currency||"")+" "+(+r.paid||0)+" / "+(+r.total||0):"No amount set"}</small></div></div>`).join(""):'<div class="card mu">No people found here yet. Click "+ Add person".</div>'}`;
-  if($("q")){$("q").oninput=e=>{q=e.target.value;const p=e.target.selectionStart;list();$("q").focus();$("q").setSelectionRange(p,p)}}
-  if($("fs"))$("fs").onchange=e=>{fs=e.target.value;list()};
+  const base=view==="All"?rows:rows.filter(r=>r.country===view),t=view==="All"?"All people":(cinfo(view).fl||"")+" "+lab(view);
+  const v=base.filter(r=>(!fs||r.status===fs)&&(!q||[r.name,r.phone,r.email,r.reference_name,r.reference_contact,r.country_other].join(" ").toLowerCase().includes(q.toLowerCase())));
+  const s=sum(base);
+  $("m").innerHTML=`<div class="top"><div><div class="mu">Projects / ${view==="All"?"All":lab(view)}</div><h1>${t}</h1><div class="mu">${base.length} people · paid ${esc(s.c)} ${fmt(s.p)} of ${fmt(s.t)}</div></div>
+  <div class="tb"><button id="pdfl">⬇ Download PDF</button><button class="g" id="addb2">+ Add person</button></div></div>
+  <input class="sb" id="q" type="search" placeholder="Search name, phone, email, reference..." value="${esc(q)}">
+  <div class="chips"><button class="chip${fs===""?" on":""}" data-fs="">All (${base.length})</button>${ST.map(x=>`<button class="chip${fs===x?" on":""}" data-fs="${x}">${x} (${cnt(base,x)})</button>`).join("")}</div>
+  <div class="card tbl"><div class="th"><span>Applicant</span><span>Status</span><span>Payment</span><span>Destination</span></div>${v.length?v.map(row).join(""):'<div class="empty">No people found here. Try another filter or add someone.</div>'}</div>`;
+  $("q").oninput=e=>{q=e.target.value;const p=e.target.selectionStart;list();$("q").focus();$("q").setSelectionRange(p,p)};
 }
-document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-c],[data-v],#addh,#pdfl");if(!t||!tok)return;
-  if(t.dataset.c){view=t.dataset.c;q="";fs="";render()}
-  else if(t.dataset.v)showPerson(t.dataset.v);
-  else if(t.id==="addh")openEdit(null);
-  else if(t.id==="pdfl")pdfList();
-});
+function go(v){view=v;q="";fs="";closeDr();render();window.scrollTo(0,0)}
 
-async function showPerson(id){
-  const r=rows.find(x=>x.id===id);if(!r)return;current=r;
-  $("dvt").textContent=r.name;
-  const kv=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
-  $("dvb").innerHTML=`<div style="display:flex;gap:14px;flex-wrap:wrap"><img class="thumb" id="ph" alt=""><dl class="kv" style="flex:1;min-width:220px">
-  ${kv("Destination",flag(r.country)+" "+dest(r))}${kv("Status",r.status)}${kv("Phone",r.phone)}${kv("Email",r.email)}${kv("Payment option",r.payment_option)}
-  ${kv("Total",(+r.total||0)+" "+(r.currency||""))}${kv("Paid",(+r.paid||0)+" "+(r.currency||""))}${kv("Balance",bal(r)+" "+(r.currency||""))}
-  ${kv("Reference",[r.reference_name,r.reference_contact].filter(Boolean).join(" · "))}${kv("Added",new Date(r.created_at).toLocaleString())}${kv("Notes",r.notes)}</dl></div>
-  <div class="prog" style="margin-bottom:10px"><i style="width:${pct(r)}%"></i></div>
-  <h2 style="margin:6px 0">Payments received</h2>
-  ${(r.payments||[]).length?r.payments.map(p=>`<div class="pay"><span class="pd">${esc(String(p.paid_on).slice(0,10))}</span><span>${esc(p.kind)}${p.note?" · "+esc(p.note):""}</span><b>${Number(p.amount).toLocaleString()} ${esc(r.currency||"")}</b><button class="d" data-px="${esc(p.id)}" title="Remove">x</button></div>`).join(""):'<p class="mu">No payments recorded yet.</p>'}
-  <div class="grid" style="margin:8px 0"><div><label>Type</label><select id="pk"><option${r.payment_option==="Advance payment"?" selected":""}>Advance payment</option><option${r.payment_option==="Full payment"?" selected":""}>Full payment</option><option>Installment</option></select></div>
-  <div><label>Amount paid (${esc(r.currency||"")})</label><input id="pa" type="number" min="0" step="any"></div>
-  <div><label>Date</label><input id="pdt" type="date" value="${new Date().toISOString().slice(0,10)}"></div><div><label>Note (optional)</label><input id="pn" placeholder="e.g. cash, bank transfer"></div></div>
-  <button class="g" id="ap">+ Add payment</button>
-  <div class="docs">${FILES.map(f=>(r.files||[]).includes(f[1])?`<button data-f="${f[1]}">Open ${f[2]}</button>`:`<span class="mu">${f[2]}: missing</span>`).join("")}</div>
-  <div class="bar" style="margin-top:12px"><button class="p" id="pe">Edit</button><button id="pp">Download PDF</button><button class="d" id="pd">Delete</button></div>`;
-  if(!$("dv").open)$("dv").showModal();
-  if((r.files||[]).includes("photo")){try{const x=await api(`/api/admin/file?id=${r.id}&kind=photo`);if(x.ok)$("ph").src=URL.createObjectURL(await x.blob())}catch(e){}}
+async function openDr(id){
+  const r=rows.find(x=>x.id===id);if(!r)return;cur=r;const pays=r.payments||[],files=r.files||[];
+  $("dr").innerHTML=`<div class="dh"><div class="ph">${esc((r.name||"?").trim()[0]||"?").toUpperCase()}</div><div><h2>${esc(r.name)}</h2><div style="opacity:.85;font-size:.85rem">${cinfo(r.country).fl||""} ${esc(dest(r))} · added ${esc(new Date(r.created_at).toLocaleDateString())}</div></div><button data-x="1">Close</button></div>
+  <div class="dbd"><span class="bg" style="--c:${COL[r.status]||"#5b84b8"}">${esc(r.status)}</span>
+  <dl class="kv" style="margin-top:14px"><dt>Phone</dt><dd>${esc(r.phone)||"-"}</dd><dt>Email</dt><dd>${esc(r.email)||"-"}</dd><dt>Payment option</dt><dd>${esc(r.payment_option)||"-"}</dd><dt>Reference</dt><dd>${esc([r.reference_name,r.reference_contact].filter(Boolean).join(" · "))||"-"}</dd>${r.notes?`<dt>Notes</dt><dd>${esc(r.notes)}</dd>`:""}</dl>
+  <div class="card" style="padding:14px"><div style="display:flex;justify-content:space-between"><span class="mu">Paid</span><b>${esc(cu(r))} ${fmt(Pd(r))} / ${fmt(T(r))}</b></div><div class="pg" style="margin:8px 0"><i style="width:${pct(r)}%"></i></div><div style="display:flex;justify-content:space-between"><span class="mu">Balance</span><b>${esc(cu(r))} ${fmt(T(r)-Pd(r))}</b></div></div>
+  <div class="sec">PAYMENTS RECEIVED</div>
+  ${pays.length?pays.map(p=>`<div class="pay"><small class="mu">${esc(String(p.paid_on).slice(0,10))}</small><span>${esc(p.kind)}${p.note?" · "+esc(p.note):""}</span><b>${esc(cu(r))} ${fmt(p.amount)}</b><button class="d" data-px="${esc(p.id)}" title="Remove">x</button></div>`).join(""):'<p class="mu">No payments recorded yet.</p>'}
+  <div class="g2"><div><label>Type</label><select id="pk"><option${r.payment_option==="Advance payment"?" selected":""}>Advance payment</option><option${r.payment_option==="Full payment"?" selected":""}>Full payment</option><option>Installment</option></select></div>
+  <div><label>Amount paid (${esc(cu(r))})</label><input id="pa" type="number" min="0" step="any" placeholder="Type amount"></div>
+  <div><label>Date</label><input id="pdt" type="date" value="${new Date().toISOString().slice(0,10)}"></div><div><label>Note</label><input id="pn" placeholder="e.g. cash, bank transfer"></div></div>
+  <button class="g" id="ap" style="margin-top:10px;width:100%">+ Add payment</button>
+  <div class="sec">DOCUMENTS</div><div class="docs">${FILES.map(f=>files.includes(f[1])?`<button data-f="${f[1]}">Open ${f[2]}</button>`:`<span class="mu">${f[2]}: missing</span>`).join("")}</div>
+  <div class="sec">STATUS</div><select id="ns">${ST.map(s=>`<option${r.status===s?" selected":""}>${s}</option>`).join("")}</select>
+  <div class="tb" style="margin-top:16px"><button class="p" id="sv">Save status</button><button id="pe">Edit</button><button id="pp">⬇ Profile PDF</button><button class="d" id="rm">Delete</button></div></div>`;
+  $("ov").classList.add("open");$("dr").classList.add("open");
+  if(files.includes("photo")){try{const x=await api(`/api/admin/file?id=${r.id}&kind=photo`);if(x.ok){const ph=$("dr").querySelector(".ph");ph.style.backgroundImage=`url(${URL.createObjectURL(await x.blob())})`;ph.textContent=""}}catch(e){}}
 }
-$("dvb").onclick=async e=>{
-  const t=e.target;if(!current)return;
+function closeDr(){$("ov").classList.remove("open");$("dr").classList.remove("open")}
+const J={"Content-Type":"application/json"};
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("[data-go],[data-v],[data-fs],[data-x],[data-px],[data-f],#pdfl,#ap,#sv,#pe,#rm,#pp,#ov,#addb,#addb2,#out,#pub");if(!t||!tok)return;
   try{
-    if(t.id==="ap"){const a=+$("pa").value;if(!(a>0)){$("pa").focus();return}
-      const x=await api("/api/admin/payment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicant_id:current.id,amount:a,kind:$("pk").value,paid_on:$("pdt").value,note:$("pn").value})});
-      if(!x.ok)throw new Error("Could not add payment.");await load();showPerson(current.id)}
-    else if(t.dataset.px){if(!confirm("Remove this payment?"))return;await api("/api/admin/payment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",id:t.dataset.px})});await load();showPerson(current.id)}
-    else if(t.dataset.f){const x=await api(`/api/admin/file?id=${current.id}&kind=${t.dataset.f}`);if(!x.ok)throw new Error("Could not open file.");window.open(URL.createObjectURL(await x.blob()),"_blank")}
-    else if(t.id==="pe"){$("dv").close();openEdit(current)}
-    else if(t.id==="pp")pdfPerson(current);
-    else if(t.id==="pd"&&confirm("Delete "+current.name+" and all their files permanently?")){
-      await api("/api/admin/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:current.id})});$("dv").close();load()}
-  }catch(x){$("note").textContent=x.message}
-};
-$("dvx").onclick=()=>$("dv").close();
+    if(t.dataset.go)go(t.dataset.go);
+    else if(t.dataset.v)openDr(t.dataset.v);
+    else if(t.dataset.fs!==undefined){fs=t.dataset.fs;list()}
+    else if(t.dataset.x||t.id==="ov")closeDr();
+    else if(t.id==="out")logout();
+    else if(t.id==="pub")window.open("/","_blank");
+    else if(t.id==="addb"||t.id==="addb2"){closeDr();openEdit(null)}
+    else if(t.id==="pdfl")pdfList();
+    else if(t.dataset.f){const x=await api(`/api/admin/file?id=${cur.id}&kind=${t.dataset.f}`);if(!x.ok)throw new Error("Could not open file.");window.open(URL.createObjectURL(await x.blob()),"_blank")}
+    else if(t.id==="ap"){const a=+$("pa").value;if(!(a>0)){$("pa").focus();return}
+      const x=await api("/api/admin/payment",{method:"POST",headers:J,body:JSON.stringify({applicant_id:cur.id,amount:a,kind:$("pk").value,paid_on:$("pdt").value,note:$("pn").value})});
+      if(!x.ok)throw new Error("Could not add payment.");await load();openDr(cur.id)}
+    else if(t.dataset.px){if(!confirm("Remove this payment?"))return;
+      await api("/api/admin/payment",{method:"POST",headers:J,body:JSON.stringify({action:"delete",id:t.dataset.px})});await load();openDr(cur.id)}
+    else if(t.id==="sv"){const x=await api("/api/admin/save",{method:"POST",headers:J,body:JSON.stringify({...cur,status:$("ns").value})});
+      if(!x.ok)throw new Error("Could not save status.");await load();openDr(cur.id);toast("Status saved.")}
+    else if(t.id==="pe"){closeDr();openEdit(cur)}
+    else if(t.id==="pp")pdfPerson(cur);
+    else if(t.id==="rm"&&confirm("Delete "+cur.name+" and all their files permanently?")){
+      await api("/api/admin/delete",{method:"POST",headers:J,body:JSON.stringify({id:cur.id})});closeDr();load()}
+  }catch(x){toast(x.message)}
+});
 
 function openEdit(r){
   editing=r?r.id:null;$("det").textContent=r?"Edit person":"Add person";
-  F.forEach(k=>$(k).value=r&&r[k]!=null?r[k]:(k==="status"?"New":k==="currency"?"BDT":k==="country"?(view==="Romania"||view==="Portugal"||view==="Others"?view:"Romania"):""));
-  FILES.forEach(f=>$(f[0]).value="");$("fm").textContent="";$("cow").style.display=$("country").value==="Others"?"block":"none";$("de").showModal();
+  F.forEach(k=>$(k).value=r&&r[k]!=null?r[k]:(k==="status"?"New":k==="currency"?"BDT":k==="country"?(["Romania","Portugal","Others"].includes(view)?view:"Romania"):""));
+  FILES.forEach(f=>$(f[0]).value="");$("fm").textContent="";$("cow").classList.toggle("hide",$("country").value!=="Others");$("de").showModal();
 }
-$("country").onchange=()=>$("cow").style.display=$("country").value==="Others"?"block":"none";
+$("country").onchange=()=>$("cow").classList.toggle("hide",$("country").value!=="Others");
 $("cancel").onclick=$("dex").onclick=()=>$("de").close();
 $("save").onclick=async()=>{
   if(!$("name").value.trim()){$("fm").textContent="Name is required.";return}
   $("save").disabled=true;$("fm").textContent="Saving...";
   try{
     const body={id:editing};F.forEach(k=>body[k]=$(k).value);
-    const r=await api("/api/admin/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const r=await api("/api/admin/save",{method:"POST",headers:J,body:JSON.stringify(body)});
     if(!r.ok)throw new Error("Save failed.");const {id}=await r.json();
     for(const f of FILES){const file=$(f[0]).files[0];if(file){
       if(file.size>4*1024*1024)throw new Error(f[2]+" is over 4 MB (person saved without it).");
-      const u=await api(`/api/upload?id=${id}&kind=${f[1]}`,{method:"POST",headers:{"Content-Type":file.type},body:file});
+      const u=await api(`/api/admin/file`.replace("file","../upload")+`?id=${id}&kind=${f[1]}`,{method:"POST",headers:{"Content-Type":file.type},body:file});
       if(!u.ok)throw new Error(f[2]+" upload failed (person saved without it).")}}
     $("de").close();await load();
   }catch(e){$("fm").textContent=e.message}
   $("save").disabled=false;
 };
 
-// ---------- PDF ----------
-const ascii=s=>String(s==null?"":s);
-function header(doc,title,sub){doc.setFillColor(15,42,67);doc.rect(0,0,doc.internal.pageSize.getWidth(),22,"F");doc.setTextColor(255);doc.setFontSize(15);doc.setFont(undefined,"bold");
-  doc.text("COCKPIT PRINCIPAL LDA",12,10);doc.setFontSize(9);doc.setFont(undefined,"normal");doc.text(title,12,17);doc.text(sub,doc.internal.pageSize.getWidth()-12,17,{align:"right"});doc.setTextColor(0)}
+const A=s=>String(s==null?"":s);
+function hdr(doc,title,sub){const w=doc.internal.pageSize.getWidth();doc.setFillColor(13,37,64);doc.rect(0,0,w,22,"F");doc.setTextColor(255);doc.setFontSize(15);doc.setFont(undefined,"bold");
+  doc.text("COCKPIT PRINCIPAL LDA",12,10);doc.setFontSize(9);doc.setFont(undefined,"normal");doc.text(title,12,17);doc.text(sub,w-12,17,{align:"right"});doc.setTextColor(0)}
 function pdfList(){
   const base=view==="All"?rows:rows.filter(r=>r.country===view);
-  const v=base.filter(r=>(!fs||r.status===fs)&&(!q||[r.name,r.email,r.phone,r.reference_name,r.reference_contact,r.country_other].join(" ").toLowerCase().includes(q.toLowerCase())));
+  const v=base.filter(r=>(!fs||r.status===fs)&&(!q||[r.name,r.phone,r.email,r.reference_name,r.reference_contact,r.country_other].join(" ").toLowerCase().includes(q.toLowerCase())));
   const {jsPDF}=window.jspdf;const doc=new jsPDF({orientation:"landscape"});
-  header(doc,(view==="All"?"All people":label(view))+" - applicant list"+(fs?" ("+fs+")":""),"Generated "+new Date().toLocaleDateString()+" | "+v.length+" people");
+  hdr(doc,(view==="All"?"All people":lab(view))+" - applicant list"+(fs?" ("+fs+")":""),"Generated "+new Date().toLocaleDateString()+" | "+v.length+" people");
   doc.autoTable({startY:28,head:[["#","Name","Phone","Email","Destination","Status","Payment","Paid","Total","Balance","Reference"]],
-    body:v.map((r,i)=>[i+1,ascii(r.name),ascii(r.phone),ascii(r.email),dest(r),r.status,ascii(r.payment_option),(+r.paid||0)+" "+(r.currency||""),(+r.total||0)+" "+(r.currency||""),bal(r)+" "+(r.currency||""),[r.reference_name,r.reference_contact].filter(Boolean).join(" / ")]),
-    styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[15,42,67]},alternateRowStyles:{fillColor:[242,245,248]}});
+    body:v.map((r,i)=>[i+1,A(r.name),A(r.phone),A(r.email),dest(r),r.status,A(r.payment_option),Pd(r)+" "+cu(r),T(r)+" "+cu(r),(T(r)-Pd(r))+" "+cu(r),[r.reference_name,r.reference_contact].filter(Boolean).join(" / ")]),
+    styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[13,37,64]},alternateRowStyles:{fillColor:[242,245,248]}});
   doc.save("COCKPIT-"+(view==="All"?"all":view)+"-list.pdf");
 }
 function pdfPerson(r){
   const {jsPDF}=window.jspdf;const doc=new jsPDF();
-  header(doc,"Applicant profile","Generated "+new Date().toLocaleDateString());
-  doc.setFontSize(16);doc.text(ascii(r.name),14,34);
+  hdr(doc,"Applicant profile","Generated "+new Date().toLocaleDateString());
+  doc.setFontSize(16);doc.text(A(r.name),14,34);
   doc.autoTable({startY:40,theme:"grid",styles:{fontSize:10,cellPadding:3},columnStyles:{0:{fontStyle:"bold",cellWidth:50,fillColor:[242,245,248]}},
-    body:[["Destination",dest(r)],["Status",r.status],["Phone",ascii(r.phone)],["Email",ascii(r.email)],["Payment option",ascii(r.payment_option)],
-    ["Total",(+r.total||0)+" "+(r.currency||"")],["Paid",(+r.paid||0)+" "+(r.currency||"")],["Balance",bal(r)+" "+(r.currency||"")],
+    body:[["Destination",dest(r)],["Status",r.status],["Phone",A(r.phone)],["Email",A(r.email)],["Payment option",A(r.payment_option)],
+    ["Total",T(r)+" "+cu(r)],["Paid",Pd(r)+" "+cu(r)],["Balance",(T(r)-Pd(r))+" "+cu(r)],
     ["Reference",[r.reference_name,r.reference_contact].filter(Boolean).join(" / ")],["Documents",FILES.map(f=>f[2]+": "+((r.files||[]).includes(f[1])?"received":"missing")).join(",  ")],
-    ["Added",new Date(r.created_at).toLocaleString()],["Notes",ascii(r.notes)]]});
+    ["Added",new Date(r.created_at).toLocaleString()],["Notes",A(r.notes)]]});
   const pays=r.payments||[];
-  if(pays.length)doc.autoTable({startY:doc.lastAutoTable.finalY+8,head:[["Date","Type","Amount","Note"]],body:pays.map(p=>[String(p.paid_on).slice(0,10),p.kind,Number(p.amount)+" "+(r.currency||""),ascii(p.note)]),styles:{fontSize:9},headStyles:{fillColor:[15,42,67]}});
-  doc.save("COCKPIT-"+ascii(r.name).replace(/[^A-Za-z0-9]+/g,"_")+".pdf");
+  if(pays.length)doc.autoTable({startY:doc.lastAutoTable.finalY+8,head:[["Date","Type","Amount","Note"]],body:pays.map(p=>[String(p.paid_on).slice(0,10),p.kind,Number(p.amount)+" "+cu(r),A(p.note)]),styles:{fontSize:9},headStyles:{fillColor:[13,37,64]}});
+  doc.save("COCKPIT-"+A(r.name).replace(/[^A-Za-z0-9]+/g,"_")+".pdf");
 }
 start();
 </script></body></html>
